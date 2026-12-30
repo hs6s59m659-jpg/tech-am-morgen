@@ -1,4 +1,4 @@
-name: Tech am Morgen - API Test
+name: Tech am Morgen - Audio Test
 
 on:
   workflow_dispatch:
@@ -7,27 +7,72 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  audio:
     runs-on: ubuntu-latest
 
     steps:
-      - name: ElevenLabs API testen
+      - name: Audio mit ElevenLabs erzeugen
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
-          if [ -z "$ELEVENLABS_API_KEY" ]; then
-            echo "FEHLER: API-Schluessel fehlt."
-            exit 1
-          fi
+          python - <<'PY'
+          import json
+          import os
+          import urllib.request
+          import urllib.error
 
-          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
-            --max-time 20 \
-            -H "xi-api-key: $ELEVENLABS_API_KEY" \
-            https://api.elevenlabs.io/v1/models)
+          api_key = os.environ["ELEVENLABS_API_KEY"]
 
-          if [ "$STATUS" = "200" ]; then
-            echo "ERFOLG: ElevenLabs API-Verbindung funktioniert."
-          else
-            echo "API-Test fehlgeschlagen. HTTP-Status: $STATUS"
-            exit 1
-          fi
+          dialog = {
+              "model_id": "eleven_v4",
+              "inputs": [
+                  {
+                      "voice_id": "I1MmkbjOiSIpNzsgSH4R",
+                      "text": "Guten Morgen und willkommen bei Tech am Morgen! Ich bin Daniel."
+                  },
+                  {
+                      "voice_id": "I592VybgtSQDGgm2P1db",
+                      "text": "Und ich bin Laura. Gemeinsam bringen wir dich auf den neuesten Stand der Technikwelt."
+                  },
+                  {
+                      "voice_id": "I1MmkbjOiSIpNzsgSH4R",
+                      "text": "Von Apple über Android und Linux bis zur künstlichen Intelligenz."
+                  },
+                  {
+                      "voice_id": "I592VybgtSQDGgm2P1db",
+                      "text": "Also, Kaffee bereit? Dann starten wir!"
+                  }
+              ]
+          }
+
+          request = urllib.request.Request(
+              "https://api.elevenlabs.io/v1/text-to-dialogue/convert",
+              data=json.dumps(dialog).encode("utf-8"),
+              headers={
+                  "xi-api-key": api_key,
+                  "Content-Type": "application/json"
+              },
+              method="POST"
+          )
+
+          try:
+              with urllib.request.urlopen(request, timeout=120) as response:
+                  audio = response.read()
+
+              with open("tech-am-morgen-test.mp3", "wb") as f:
+                  f.write(audio)
+
+              print("ERFOLG: MP3 wurde erstellt.")
+
+          except urllib.error.HTTPError as error:
+              print("ElevenLabs-Fehler:", error.code)
+              print(error.read().decode("utf-8"))
+              raise
+          PY
+
+      - name: MP3 zum Download bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: tech-am-morgen-test
+          path: tech-am-morgen-test.mp3
+          retention-days: 7
