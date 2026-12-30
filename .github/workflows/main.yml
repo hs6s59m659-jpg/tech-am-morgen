@@ -33,7 +33,7 @@ jobs:
           async def main():
               dialog = [
                   (
-                      "de-CH-JanNeural",
+                     "de-DE-ConradNeural",
                       "Guete Morge und herzlich willkommen bei Tech am Morgen! "
                       "Ich bin Daniel und begleite dich durch die Technikwelt."
                   ),
