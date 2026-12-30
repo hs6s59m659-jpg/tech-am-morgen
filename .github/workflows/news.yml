@@ -1,0 +1,207 @@
+name: Tech am Morgen - Nachrichtenredaktion
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Abhaengigkeiten installieren
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install feedparser requests
+
+      - name: Nachrichten sammeln und Dialog erstellen
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+          import json
+          import requests
+          import feedparser
+          from datetime import datetime, timezone, timedelta
+          from email.utils import parsedate_to_datetime
+
+          api_key = os.environ["GEMINI_API_KEY"]
+
+          feeds = {
+              "heise": "https://www.heise.de/rss/heise-atom.xml",
+              "Golem": "https://rss.golem.de/rss.php?feed=RSS2.0",
+              "9to5Mac": "https://9to5mac.com/feed/"
+          }
+
+          now = datetime.now(timezone.utc)
+          cutoff = now - timedelta(hours=72)
+          articles = []
+
+          for source, url in feeds.items():
+              try:
+                  response = requests.get(
+                      url,
+                      timeout=20,
+                      headers={"User-Agent": "TechAmMorgen/1.0"}
+                  )
+                  response.raise_for_status()
+                  feed = feedparser.parse(response.content)
+
+                  for entry in feed.entries:
+                      date_value = entry.get(
+                          "published", entry.get("updated", "")
+                      )
+
+                      try:
+                          published = parsedate_to_datetime(date_value)
+                          if published.tzinfo is None:
+                              published = published.replace(
+                                  tzinfo=timezone.utc
+                              )
+                      except Exception:
+                          continue
+
+                      if published < cutoff or published > now:
+                          continue
+
+                      articles.append({
+                          "source": source,
+                          "title": entry.get("title", ""),
+                          "link": entry.get("link", ""),
+                          "published": published.isoformat(),
+                          "summary": entry.get("summary", "")[:700]
+                      })
+
+                  print(f"{source}: Feed verarbeitet")
+
+              except Exception as error:
+                  print(f"{source}: {error}")
+
+          # Neueste Meldungen zuerst
+          articles.sort(
+              key=lambda item: item["published"],
+              reverse=True
+          )
+
+          # Begrenzung der Eingabemenge
+          articles = articles[:35]
+
+          if len(articles) < 3:
+              raise RuntimeError(
+                  "Zu wenige aktuelle Nachrichten gefunden."
+              )
+
+          with open(
+              "nachrichten.json", "w", encoding="utf-8"
+          ) as file:
+              json.dump(
+                  articles, file, ensure_ascii=False, indent=2
+              )
+
+          prompt = """
+          Du bist die Redaktion des deutschen Technik-Podcasts
+          'Tech am Morgen'.
+
+          Zwei Moderatoren:
+          Daniel: sachlich, kompetent und verständlich.
+          Laura: neugierig, kritisch und gelegentlich humorvoll.
+
+          Zielgruppe:
+          Technikinteressierte auf dem morgendlichen Arbeitsweg.
+
+          Wähle aus den gelieferten Nachrichten genau drei
+          interessante Meldungen aus.
+
+          Bevorzugte Themen:
+          - Künstliche Intelligenz
+          - Apple
+          - Android
+          - Linux und Open Source
+          - Windows nur gelegentlich
+
+          Regeln:
+          1. Verwende ausschliesslich Informationen aus den
+             gelieferten Nachrichten.
+          2. Erfinde keine Fakten oder Zitate.
+          3. Beachte Veröffentlichungsdaten.
+          4. Formuliere natürliches Standardhochdeutsch.
+          5. Schreibe einen Dialog mit Daniel und Laura.
+          6. Die beiden sollen aufeinander eingehen.
+          7. Keine künstliche Begeisterung.
+          8. Erstelle ungefähr 500 bis 700 Wörter.
+          9. Gib am Ende die drei Quellen mit URL an.
+          10. Weise bei unklaren Informationen auf die
+              Unsicherheit hin.
+
+          Antworte als gut lesbarer Text.
+
+          Nachrichten:
+          """ + json.dumps(
+              articles, ensure_ascii=False
+          )
+
+          url = (
+              "https://generativelanguage.googleapis.com/"
+              "v1beta/models/gemini-2.5-flash:generateContent"
+          )
+
+          response = requests.post(
+              url,
+              headers={
+                  "x-goog-api-key": api_key,
+                  "Content-Type": "application/json"
+              },
+              json={
+                  "contents": [{
+                      "parts": [{"text": prompt}]
+                  }],
+                  "generationConfig": {
+                      "temperature": 0.6,
+                      "maxOutputTokens": 3500
+                  }
+              },
+              timeout=120
+          )
+
+          if not response.ok:
+              raise RuntimeError(
+                  f"Gemini HTTP {response.status_code}: "
+                  + response.text[:800]
+              )
+
+          result = response.json()
+          parts = result["candidates"][0]["content"]["parts"]
+          dialog = "\n".join(
+              part["text"]
+              for part in parts
+              if "text" in part
+          )
+
+          if not dialog.strip():
+              raise RuntimeError("Gemini lieferte keinen Dialog.")
+
+          with open(
+              "dialog.txt", "w", encoding="utf-8"
+          ) as file:
+              file.write(dialog)
+
+          print("Nachrichten und Dialog erfolgreich erstellt.")
+          PY
+
+      - name: Ergebnisse bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: tech-am-morgen-redaktion
+          path: |
+            nachrichten.json
+            dialog.txt
+          retention-days: 7
