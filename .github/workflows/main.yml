@@ -1,4 +1,4 @@
-name: Tech am Morgen - Test
+name: Tech am Morgen - API Test
 
 on:
   workflow_dispatch:
@@ -11,8 +11,27 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Podcast-Test
+      - name: ElevenLabs Verbindung testen
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
-          echo "Guten Morgen, Christof!"
-          echo "Tech am Morgen ist bereit."
-          echo "Daniel und Laura warten auf ihren Einsatz."
+          if [ -z "$ELEVENLABS_API_KEY" ]; then
+            echo "FEHLER: API-Schluessel fehlt."
+            exit 1
+          fi
+
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
+            --max-time 20 \
+            -H "xi-api-key: $ELEVENLABS_API_KEY" \
+            https://api.elevenlabs.io/v1/user)
+
+          if [ "$STATUS" = "200" ]; then
+            echo "ERFOLG: ElevenLabs API ist erreichbar."
+          elif [ "$STATUS" = "403" ]; then
+            echo "API-Schluessel erkannt, aber Zugriff verweigert."
+            echo "Moeglicherweise fehlen Berechtigungen."
+            exit 1
+          else
+            echo "API-Test fehlgeschlagen. HTTP-Status: $STATUS"
+            exit 1
+          fi
