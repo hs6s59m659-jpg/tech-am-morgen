@@ -27,7 +27,7 @@ jobs:
               "model_id": "eleven_v4",
               "inputs": [
                   {
-                      "voice_id": "I1MmkbjOiSIpNzsgSH4R",
+                      "voice_id": "l1MmkbjOiSIpNzsgSH4R",
                       "text": "Guten Morgen und willkommen bei Tech am Morgen! Ich bin Daniel."
                   },
                   {
