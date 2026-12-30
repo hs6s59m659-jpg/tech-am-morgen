@@ -125,7 +125,32 @@ jobs:
                   }
               }
           )
-
-          if not interaction.output_audio:
+if not interaction.output_audio:
               raise RuntimeError(
-                  "
+                  "Gemini hat keine Audiodaten geliefert."
+              )
+
+          audio = base64.b64decode(
+              interaction.output_audio.data
+          )
+
+          with open(
+              "tech-am-morgen-gemini-test.wav",
+              "wb"
+          ) as file:
+              file.write(audio)
+
+          print(
+              "Gemini-Stimmtest erfolgreich erstellt!",
+              flush=True
+          )
+          PY
+
+      - name: Hoerprobe bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: tech-am-morgen-gemini-stimmtest
+          path: tech-am-morgen-gemini-test.wav
+          retention-days: 7
+
+          
