@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: ElevenLabs Verbindung testen
+      - name: ElevenLabs API testen
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
@@ -23,14 +23,10 @@ jobs:
           STATUS=$(curl -sS -o /dev/null -w "%{http_code}" \
             --max-time 20 \
             -H "xi-api-key: $ELEVENLABS_API_KEY" \
-            https://api.elevenlabs.io/v1/user)
+            https://api.elevenlabs.io/v1/models)
 
           if [ "$STATUS" = "200" ]; then
-            echo "ERFOLG: ElevenLabs API ist erreichbar."
-          elif [ "$STATUS" = "403" ]; then
-            echo "API-Schluessel erkannt, aber Zugriff verweigert."
-            echo "Moeglicherweise fehlen Berechtigungen."
-            exit 1
+            echo "ERFOLG: ElevenLabs API-Verbindung funktioniert."
           else
             echo "API-Test fehlgeschlagen. HTTP-Status: $STATUS"
             exit 1
