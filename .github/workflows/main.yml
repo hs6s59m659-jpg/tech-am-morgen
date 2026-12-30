@@ -1,4 +1,4 @@
-name: Tech am Morgen - Audio Test
+name: Tech am Morgen - Schweizer Stimmtest
 
 on:
   workflow_dispatch:
@@ -11,72 +11,94 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Audio mit ElevenLabs erzeugen
-        env:
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Audio-Werkzeuge installieren
+        run: |
+          python -m pip install --upgrade pip
+          pip install edge-tts
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      - name: Daniel und Laura sprechen lassen
         run: |
           python - <<'PY'
-          import json
-          import os
-          import urllib.request
-          import urllib.error
+          import asyncio
+          import edge_tts
+          import subprocess
 
-          api_key = os.environ["ELEVENLABS_API_KEY"]
-
-          dialog = {
-              "model_id": "eleven_v4",
-              "language_code": "de",
-              "inputs": [
-                  {
-                      "voice_id": "l1MmkbjOiSIpNzsgSH4R",
-                      "text": "Guten Morgen und willkommen bei Tech am Morgen! Ich bin Daniel."
-                  },
-                  {
-                      "voice_id": "I592VybgtSQDGgm2P1db",
-                      "text": "Und ich bin Laura. Gemeinsam bringen wir dich auf den neuesten Stand der Technikwelt."
-                  },
-                  {
-                      "voice_id": "l1MmkbjOiSIpNzsgSH4R",
-                      "text": "Von Apple über Android und Linux bis zur künstlichen Intelligenz."
-                  },
-                  {
-                      "voice_id": "I592VybgtSQDGgm2P1db",
-                      "text": "Also, Kaffee bereit? Dann starten wir!"
-                  }
+          async def main():
+              dialog = [
+                  (
+                      "de-CH-JanNeural",
+                      "Guete Morge und herzlich willkommen bei Tech am Morgen! "
+                      "Ich bin Daniel und begleite dich durch die Technikwelt."
+                  ),
+                  (
+                      "de-CH-LeniNeural",
+                      "Und ich bin Laura! Schön, dass du dabei bist. "
+                      "Wir sprechen über Apple, Android, Linux "
+                      "und natürlich künstliche Intelligenz."
+                  ),
+                  (
+                      "de-CH-JanNeural",
+                      "Genau. Wir erklären dir die wichtigsten Nachrichten "
+                      "verständlich und ohne unnötiges Fachchinesisch."
+                  ),
+                  (
+                      "de-CH-LeniNeural",
+                      "Und wir schauen auch kritisch hin. "
+                      "Denn nicht jede neue KI-Funktion ist automatisch eine Revolution!"
+                  ),
+                  (
+                      "de-CH-JanNeural",
+                      "Also, Kaffee bereit? Dann starten wir!"
+                  )
               ]
-          }
 
-          request = urllib.request.Request(
-              "https://api.elevenlabs.io/v1/text-to-dialogue",
-              data=json.dumps(dialog).encode("utf-8"),
-              headers={
-                  "xi-api-key": api_key,
-                  "Content-Type": "application/json"
-              },
-              method="POST"
-          )
+              files = []
 
-          try:
-              with urllib.request.urlopen(request, timeout=120) as response:
-                  audio = response.read()
+              for i, (voice, text) in enumerate(dialog):
+                  filename = f"part_{i:02d}.mp3"
 
-              if not audio:
-                  raise RuntimeError("Keine Audiodaten erhalten.")
+                  speech = edge_tts.Communicate(
+                      text=text,
+                      voice=voice,
+                      rate="-5%"
+                  )
 
-              with open("tech-am-morgen-test.mp3", "wb") as f:
-                  f.write(audio)
+                  await speech.save(filename)
+                  files.append(filename)
 
-              print("ERFOLG: MP3 wurde erstellt.")
+              with open("files.txt", "w") as f:
+                  for filename in files:
+                      f.write(f"file '{filename}'\n")
 
-          except urllib.error.HTTPError as error:
-              print("ElevenLabs-Fehler:", error.code)
-              print(error.read().decode("utf-8"))
-              raise
+              subprocess.run(
+                  [
+                      "ffmpeg",
+                      "-y",
+                      "-f", "concat",
+                      "-safe", "0",
+                      "-i", "files.txt",
+                      "-c:a", "libmp3lame",
+                      "-b:a", "128k",
+                      "tech-am-morgen-test.mp3"
+                  ],
+                  check=True
+              )
+
+              print("MP3 erfolgreich erstellt!")
+
+          asyncio.run(main())
           PY
 
       - name: MP3 zum Download bereitstellen
         uses: actions/upload-artifact@v4
         with:
-          name: tech-am-morgen-test
+          name: tech-am-morgen-stimmtest
           path: tech-am-morgen-test.mp3
           retention-days: 7
