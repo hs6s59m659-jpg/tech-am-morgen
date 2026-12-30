@@ -20,124 +20,169 @@ jobs:
       - name: Gemini SDK installieren
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade "google-genai>=2.25.0"
+          python -m pip install --upgrade google-genai
 
-      - name: Gemini Stimmen erzeugen
+      - name: Daniel und Laura sprechen lassen
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python - <<'PY'
           import os
-          import base64
+          import re
+          import wave
           from google import genai
+          from google.genai import types
+
+          api_key = os.environ.get("GEMINI_API_KEY")
+
+          if not api_key:
+              raise RuntimeError(
+                  "GEMINI_API_KEY ist nicht vorhanden."
+              )
 
           client = genai.Client(
-              api_key=os.environ["GEMINI_API_KEY"]
+              api_key=api_key,
+              http_options=types.HttpOptions(
+                  api_version="v1beta"
+              )
           )
 
-          dialog = [
-              (
-                  "Daniel",
-                  "Guten Morgen und herzlich willkommen "
-                  "bei Tech am Morgen! Ich bin Daniel. "
-                  "Heute sprechen wir über künstliche Intelligenz."
-              ),
-              (
-                  "Laura",
-                  "Und ich bin Laura. Guten Morgen! "
-                  "Daniel, hast du deinen Kaffee schon getrunken? "
-                  "Bei all den neuen KI-Funktionen verliert "
-                  "man ja fast den Überblick."
-              ),
-              (
-                  "Daniel",
-                  "Das stimmt. Aber nicht jede neue Funktion "
-                  "ist automatisch eine Revolution. "
-                  "Entscheidend ist doch, ob sie uns "
-                  "im Alltag tatsächlich weiterhilft."
-              ),
-              (
-                  "Laura",
-                  "Ganz genau! Wenn mein Smartphone irgendwann "
-                  "meine Termine selbstständig organisiert, "
-                  "bin ich begeistert. Bis dahin bleibe "
-                  "ich lieber bei meinem Kaffee."
-              ),
-              (
-                  "Daniel",
-                  "Und deshalb schauen wir bei Tech am Morgen "
-                  "nicht nur auf Schlagzeilen, sondern auch "
-                  "auf den praktischen Nutzen."
-              ),
-              (
-                  "Laura",
-                  "Also, dann legen wir los! "
-                  "Hier kommen die Techniknachrichten "
-                  "für deinen Start in den Tag."
+          model = "gemini-3.8-flash-tts"
+
+          contents = [
+              types.Content(
+                  role="user",
+                  parts=[
+                      types.Part(
+                          text=(
+                              "Guten Morgen und herzlich "
+                              "willkommen bei Tech am Morgen! "
+                              "Ich bin Daniel. Heute schauen "
+                              "wir uns an, was in der "
+                              "Technikwelt passiert. "
+                              "Von künstlicher Intelligenz "
+                              "über Apple bis hin zu Linux."
+                          ),
+                          speech_metadata=types.SpeechMetadata(
+                              speaker="Speaker 1"
+                          )
+                      ),
+                      types.Part(
+                          text=(
+                              "Guten Morgen auch von mir! "
+                              "Ich bin Laura. Daniel, "
+                              "ich bin gespannt, welche "
+                              "Techniknachrichten du heute "
+                              "mitgebracht hast. "
+                              "Aber eines verspreche ich: "
+                              "Bei grossen KI-Versprechen "
+                              "werde ich kritisch nachfragen!"
+                          ),
+                          speech_metadata=types.SpeechMetadata(
+                              speaker="Speaker 2"
+                          )
+                      )
+                  ]
               )
           ]
 
-          content = []
-
-          for speaker, text in dialog:
-              content.append({
-                  "type": "text",
-                  "text": text,
-                  "annotations": [{
-                      "type": "speech_metadata",
-                      "speaker": speaker,
-                      "style": (
-                          "Natürliches Standardhochdeutsch. "
-                          "Freundlich, lebendig und entspannt. "
-                          "Wie zwei professionelle Radiomoderatoren. "
-                          "Keine übertriebene Betonung."
+          config = types.GenerateContentConfig(
+              temperature=1,
+              response_modalities=["audio"],
+              speech_config=types.SpeechConfig(
+                  multi_speaker_voice_config=(
+                      types.MultiSpeakerVoiceConfig(
+                          mode="VERBATIM",
+                          speaker_voice_configs=[
+                              types.SpeakerVoiceConfig(
+                                  speaker="Speaker 1",
+                                  voice_config=types.VoiceConfig(
+                                      prebuilt_voice_config=(
+                                          types.PrebuiltVoiceConfig(
+                                              voice_name="Puck"
+                                          )
+                                      )
+                                  )
+                              ),
+                              types.SpeakerVoiceConfig(
+                                  speaker="Speaker 2",
+                                  voice_config=types.VoiceConfig(
+                                      prebuilt_voice_config=(
+                                          types.PrebuiltVoiceConfig(
+                                              voice_name="Kore"
+                                          )
+                                      )
+                                  )
+                              )
+                          ]
                       )
-                  }]
-              })
-
-          print("Gemini TTS wird gestartet...", flush=True)
-
-          interaction = client.interactions.create(
-              model="gemini-3.8-flash-tts",
-              input=[{
-                  "type": "user_input",
-                  "content": content
-              }],
-              response_format={
-                  "type": "audio"
-              },
-              generation_config={
-                  "speech_config": {
-                      "speakers": [
-                          {
-                              "speaker": "Daniel",
-                              "voice": "Puck"
-                          },
-                          {
-                              "speaker": "Laura",
-                              "voice": "Kore"
-                          }
-                      ]
-                  }
-              }
+                  )
+              )
           )
 
-          if not interaction.output_audio:
+          print(
+              "Gemini TTS wird gestartet...",
+              flush=True
+          )
+
+          audio_data = bytearray()
+          mime_type = ""
+
+          for chunk in client.models.generate_content_stream(
+              model=model,
+              contents=contents,
+              config=config
+          ):
+              for part in chunk.parts or []:
+                  inline = part.inline_data
+
+                  if inline and inline.data:
+                      audio_data.extend(inline.data)
+                      mime_type = inline.mime_type or mime_type
+
+          if not audio_data:
               raise RuntimeError(
                   "Gemini hat keine Audiodaten geliefert."
               )
 
-          audio = base64.b64decode(
-              interaction.output_audio.data
+          filename = "tech-am-morgen-gemini-test.wav"
+
+          if mime_type.lower().startswith(
+              ("audio/wav", "audio/x-wav", "audio/wave")
+          ):
+              with open(filename, "wb") as file:
+                  file.write(audio_data)
+
+          elif mime_type.lower().startswith(
+              ("audio/l16", "audio/pcm")
+          ):
+              rate_match = re.search(
+                  r"rate=(\d+)",
+                  mime_type,
+                  re.IGNORECASE
+              )
+
+              sample_rate = (
+                  int(rate_match.group(1))
+                  if rate_match
+                  else 24000
+              )
+
+              with wave.open(filename, "wb") as wav:
+                  wav.setnchannels(1)
+                  wav.setsampwidth(2)
+                  wav.setframerate(sample_rate)
+                  wav.writeframes(bytes(audio_data))
+
+          else:
+              raise RuntimeError(
+                  "Unbekanntes Audioformat: " + mime_type
+              )
+
+          print(
+              "Gemini-Stimmtest erfolgreich erstellt!",
+              flush=True
           )
-
-          with open(
-              "tech-am-morgen-gemini-test.wav",
-              "wb"
-          ) as file:
-              file.write(audio)
-
-          print("Gemini-Stimmtest erstellt!", flush=True)
           PY
 
       - name: Hoerprobe bereitstellen
