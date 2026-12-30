@@ -1,0 +1,18 @@
+name: Tech am Morgen - Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Podcast-Test
+        run: |
+          echo "Guten Morgen, Christof!"
+          echo "Tech am Morgen ist bereit."
+          echo "Daniel und Laura warten auf ihren Einsatz."
