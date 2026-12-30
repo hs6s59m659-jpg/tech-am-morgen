@@ -1,4 +1,4 @@
-name: Tech am Morgen - Schweizer Stimmtest
+name: Tech am Morgen - Hochdeutscher Stimmtest
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
       - name: Audio-Werkzeuge installieren
         run: |
           python -m pip install --upgrade pip
-          pip install edge-tts
+          python -m pip install edge-tts
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
@@ -33,28 +33,33 @@ jobs:
           async def main():
               dialog = [
                   (
-                     "de-DE-ConradNeural",
-                      "Guete Morge und herzlich willkommen bei Tech am Morgen! "
-                      "Ich bin Daniel und begleite dich durch die Technikwelt."
+                      "de-DE-ConradNeural",
+                      "Guten Morgen und herzlich willkommen bei Tech am Morgen! "
+                      "Ich bin Daniel und begleite dich heute durch die Technikwelt."
                   ),
                   (
-                      "de-CH-LeniNeural",
+                      "de-DE-KatjaNeural",
                       "Und ich bin Laura! Schön, dass du dabei bist. "
                       "Wir sprechen über Apple, Android, Linux "
                       "und natürlich künstliche Intelligenz."
                   ),
                   (
-                      "de-CH-JanNeural",
+                      "de-DE-ConradNeural",
                       "Genau. Wir erklären dir die wichtigsten Nachrichten "
                       "verständlich und ohne unnötiges Fachchinesisch."
                   ),
                   (
-                      "de-CH-LeniNeural",
+                      "de-DE-KatjaNeural",
                       "Und wir schauen auch kritisch hin. "
                       "Denn nicht jede neue KI-Funktion ist automatisch eine Revolution!"
                   ),
                   (
-                      "de-CH-JanNeural",
+                      "de-DE-ConradNeural",
+                      "Ausserdem werfen wir einen Blick auf spannende "
+                      "Entwicklungen aus der Open-Source-Welt."
+                  ),
+                  (
+                      "de-DE-KatjaNeural",
                       "Also, Kaffee bereit? Dann starten wir!"
                   )
               ]
@@ -73,7 +78,7 @@ jobs:
                   await speech.save(filename)
                   files.append(filename)
 
-              with open("files.txt", "w") as f:
+              with open("files.txt", "w", encoding="utf-8") as f:
                   for filename in files:
                       f.write(f"file '{filename}'\n")
 
@@ -91,7 +96,7 @@ jobs:
                   check=True
               )
 
-              print("MP3 erfolgreich erstellt!")
+              print("Hochdeutscher Stimmtest erfolgreich erstellt!")
 
           asyncio.run(main())
           PY
@@ -99,6 +104,6 @@ jobs:
       - name: MP3 zum Download bereitstellen
         uses: actions/upload-artifact@v4
         with:
-          name: tech-am-morgen-stimmtest
+          name: tech-am-morgen-hochdeutsch
           path: tech-am-morgen-test.mp3
           retention-days: 7
