@@ -92,7 +92,6 @@ jobs:
               speech_config=types.SpeechConfig(
                   multi_speaker_voice_config=(
                       types.MultiSpeakerVoiceConfig(
-                          mode="VERBATIM",
                           speaker_voice_configs=[
                               types.SpeakerVoiceConfig(
                                   speaker="Speaker 1",
