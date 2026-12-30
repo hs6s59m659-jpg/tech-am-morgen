@@ -25,6 +25,7 @@ jobs:
 
           dialog = {
               "model_id": "eleven_v4",
+              "language_code": "de",
               "inputs": [
                   {
                       "voice_id": "l1MmkbjOiSIpNzsgSH4R",
@@ -35,7 +36,7 @@ jobs:
                       "text": "Und ich bin Laura. Gemeinsam bringen wir dich auf den neuesten Stand der Technikwelt."
                   },
                   {
-                      "voice_id": "I1MmkbjOiSIpNzsgSH4R",
+                      "voice_id": "l1MmkbjOiSIpNzsgSH4R",
                       "text": "Von Apple über Android und Linux bis zur künstlichen Intelligenz."
                   },
                   {
@@ -46,7 +47,7 @@ jobs:
           }
 
           request = urllib.request.Request(
-             "https://api.elevenlabs.io/v1/text-to-dialogue",
+              "https://api.elevenlabs.io/v1/text-to-dialogue",
               data=json.dumps(dialog).encode("utf-8"),
               headers={
                   "xi-api-key": api_key,
@@ -58,6 +59,9 @@ jobs:
           try:
               with urllib.request.urlopen(request, timeout=120) as response:
                   audio = response.read()
+
+              if not audio:
+                  raise RuntimeError("Keine Audiodaten erhalten.")
 
               with open("tech-am-morgen-test.mp3", "wb") as f:
                   f.write(audio)
