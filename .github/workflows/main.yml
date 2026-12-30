@@ -46,7 +46,7 @@ jobs:
           }
 
           request = urllib.request.Request(
-              "https://api.elevenlabs.io/v1/text-to-dialogue/convert",
+             "https://api.elevenlabs.io/v1/text-to-dialogue",
               data=json.dumps(dialog).encode("utf-8"),
               headers={
                   "xi-api-key": api_key,
