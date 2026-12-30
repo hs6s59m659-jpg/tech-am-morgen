@@ -1,4 +1,4 @@
-name: Tech am Morgen - Nachrichtenredaktion
+name: Tech am Morgen - Podcast Testfolge
 
 on:
   workflow_dispatch:
@@ -7,9 +7,9 @@ permissions:
   contents: read
 
 jobs:
-  news:
+  podcast:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       - name: Python einrichten
@@ -17,56 +17,87 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Abhaengigkeiten installieren
+      - name: Werkzeuge installieren
         run: |
           python -m pip install --upgrade pip
-          python -m pip install feedparser requests
+          python -m pip install requests feedparser edge-tts
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
 
-      - name: Nachrichten sammeln und Dialog erstellen
+      - name: Nachrichten recherchieren und Podcast erstellen
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           python - <<'PY'
           import os
           import json
+          import asyncio
+          import subprocess
           import requests
           import feedparser
+
           from datetime import datetime, timezone, timedelta
           from email.utils import parsedate_to_datetime
 
-          api_key = os.environ["GEMINI_API_KEY"]
+          # ==========================================
+          # EINSTELLUNGEN
+          # ==========================================
 
-          feeds = {
+          API_KEY = os.environ["GEMINI_API_KEY"]
+
+          MODEL = "gemini-3.5-flash-lite"
+
+          DANIEL = "de-DE-ConradNeural"
+          LAURA = "de-DE-KatjaNeural"
+
+          FEEDS = {
               "heise": "https://www.heise.de/rss/heise-atom.xml",
               "Golem": "https://rss.golem.de/rss.php?feed=RSS2.0",
               "9to5Mac": "https://9to5mac.com/feed/"
           }
 
+          # ==========================================
+          # 1. NACHRICHTEN SAMMELN
+          # ==========================================
+
+          print("Nachrichten werden gesammelt...")
+
           now = datetime.now(timezone.utc)
           cutoff = now - timedelta(hours=72)
+
           articles = []
 
-          for source, url in feeds.items():
+          for source, url in FEEDS.items():
               try:
                   response = requests.get(
                       url,
                       timeout=20,
-                      headers={"User-Agent": "TechAmMorgen/1.0"}
+                      headers={
+                          "User-Agent": "TechAmMorgen/1.0"
+                      }
                   )
+
                   response.raise_for_status()
+
                   feed = feedparser.parse(response.content)
 
                   for entry in feed.entries:
+
                       date_value = entry.get(
-                          "published", entry.get("updated", "")
+                          "published",
+                          entry.get("updated", "")
                       )
 
                       try:
-                          published = parsedate_to_datetime(date_value)
+                          published = parsedate_to_datetime(
+                              date_value
+                          )
+
                           if published.tzinfo is None:
                               published = published.replace(
                                   tzinfo=timezone.utc
                               )
+
                       except Exception:
                           continue
 
@@ -78,22 +109,22 @@ jobs:
                           "title": entry.get("title", ""),
                           "link": entry.get("link", ""),
                           "published": published.isoformat(),
-                          "summary": entry.get("summary", "")[:700]
+                          "summary": entry.get(
+                              "summary", ""
+                          )[:1000]
                       })
 
-                  print(f"{source}: Feed verarbeitet")
+                  print(source, "verarbeitet")
 
               except Exception as error:
-                  print(f"{source}: {error}")
+                  print("Feed-Fehler:", source, error)
 
-          # Neueste Meldungen zuerst
           articles.sort(
               key=lambda item: item["published"],
               reverse=True
           )
 
-          # Begrenzung der Eingabemenge
-          articles = articles[:35]
+          articles = articles[:40]
 
           if len(articles) < 3:
               raise RuntimeError(
@@ -101,108 +132,377 @@ jobs:
               )
 
           with open(
-              "nachrichten.json", "w", encoding="utf-8"
+              "nachrichten.json",
+              "w",
+              encoding="utf-8"
           ) as file:
               json.dump(
-                  articles, file, ensure_ascii=False, indent=2
+                  articles,
+                  file,
+                  ensure_ascii=False,
+                  indent=2
               )
 
+          # ==========================================
+          # 2. GEMINI ERSTELLT DEN DIALOG
+          # ==========================================
+
+          print("Gemini erstellt den Podcast...")
+
           prompt = """
-          Du bist die Redaktion des deutschen Technik-Podcasts
-          'Tech am Morgen'.
+          Du bist die Redaktion des Technik-Podcasts
+          "Tech am Morgen".
 
-          Zwei Moderatoren:
-          Daniel: sachlich, kompetent und verständlich.
-          Laura: neugierig, kritisch und gelegentlich humorvoll.
+          Erstelle eine unterhaltsame, sachliche
+          Podcast-Testfolge auf Standardhochdeutsch.
 
-          Zielgruppe:
-          Technikinteressierte auf dem morgendlichen Arbeitsweg.
+          ZIEL:
+          Ungefähr 10 Minuten gesprochene Sprache.
+          Etwa 1100 bis 1350 gesprochene Wörter.
 
-          Wähle aus den gelieferten Nachrichten genau drei
-          interessante Meldungen aus.
+          MODERATOREN:
 
-          Bevorzugte Themen:
-          - Künstliche Intelligenz
-          - Apple
-          - Android
-          - Linux und Open Source
-          - Windows nur gelegentlich
+          Daniel:
+          Sachlicher Technikexperte.
+          Erklärt technische Zusammenhänge.
+          Ordnet Entwicklungen kritisch ein.
 
-          Regeln:
-          1. Verwende ausschliesslich Informationen aus den
-             gelieferten Nachrichten.
-          2. Erfinde keine Fakten oder Zitate.
-          3. Beachte Veröffentlichungsdaten.
-          4. Formuliere natürliches Standardhochdeutsch.
-          5. Schreibe einen Dialog mit Daniel und Laura.
-          6. Die beiden sollen aufeinander eingehen.
-          7. Keine künstliche Begeisterung.
-          8. Erstelle ungefähr 500 bis 700 Wörter.
-          9. Gib am Ende die drei Quellen mit URL an.
-          10. Weise bei unklaren Informationen auf die
-              Unsicherheit hin.
+          Laura:
+          Neugierig, sympathisch und humorvoll.
+          Stellt kritische Fragen.
+          Darf Daniel widersprechen.
+          Fragt nach dem praktischen Nutzen.
 
-          Antworte als gut lesbarer Text.
+          GESPRÄCHSSTIL:
 
-          Nachrichten:
+          70 Prozent informativ.
+          30 Prozent locker und unterhaltsam.
+
+          Die beiden kennen sich gut.
+
+          Keine künstliche Begeisterung.
+          Keine übertriebenen Witze.
+          Keine endlosen Monologe.
+
+          Daniel und Laura sollen aufeinander eingehen.
+
+          THEMEN:
+
+          Künstliche Intelligenz
+          Apple
+          Android
+          Linux und Open Source
+          Gelegentlich Windows
+
+          Wähle vier bis sechs interessante
+          Nachrichten aus den gelieferten Artikeln.
+
+          WICHTIGE REDAKTIONSREGELN:
+
+          Verwende nur Informationen, die durch
+          die gelieferten Nachrichten gestützt werden.
+
+          Erfinde keine Fakten oder Zitate.
+
+          Trenne bestätigte Fakten, Gerüchte
+          und persönliche Einschätzungen.
+
+          Erkläre technische Hintergründe,
+          soweit sie zuverlässig bekannt sind.
+
+          Diskutiere Chancen und Nachteile.
+
+          Erkläre, was Entwicklungen
+          für normale Nutzer bedeuten.
+
+          Vermeide doppelte Nachrichten.
+
+          Die Moderatoren dürfen unterschiedliche
+          Meinungen vertreten.
+
+          Verwende keine Markdown-Formatierung
+          innerhalb der gesprochenen Texte.
+
+          Schreibe keine Quellenangaben
+          in die gesprochenen Texte.
+
+          Gib ausschliesslich ein JSON-Objekt
+          mit folgender Struktur zurück:
+
+          {
+            "title": "Tech am Morgen - Testfolge",
+            "segments": [
+              {
+                "speaker": "Daniel",
+                "text": "Gesprochener Text"
+              },
+              {
+                "speaker": "Laura",
+                "text": "Gesprochener Text"
+              }
+            ],
+            "sources": [
+              {
+                "title": "Titel der Nachricht",
+                "url": "Original-URL"
+              }
+            ]
+          }
+
+          Verwende ausschliesslich Daniel
+          und Laura als Sprecher.
+
+          Die Sprecher sollen regelmässig wechseln.
+
+          Die Quellen-URLs müssen aus den
+          gelieferten Nachrichten stammen.
+
+          Beginne mit einer kurzen Begrüssung.
+
+          Beende die Folge mit einer natürlichen
+          Verabschiedung.
+
+          NACHRICHTEN:
           """ + json.dumps(
-              articles, ensure_ascii=False
+              articles,
+              ensure_ascii=False
           )
 
           url = (
               "https://generativelanguage.googleapis.com/"
-              "v1beta/models/gemini-3.5-flash-lite:generateContent"
-
+              f"v1beta/models/{MODEL}:generateContent"
           )
 
           response = requests.post(
               url,
               headers={
-                  "x-goog-api-key": api_key,
+                  "x-goog-api-key": API_KEY,
                   "Content-Type": "application/json"
               },
               json={
-                  "contents": [{
-                      "parts": [{"text": prompt}]
-                  }],
+                  "contents": [
+                      {
+                          "parts": [
+                              {"text": prompt}
+                          ]
+                      }
+                  ],
                   "generationConfig": {
                       "temperature": 0.6,
-                      "maxOutputTokens": 3500
+                      "maxOutputTokens": 8192,
+                      "responseMimeType": "application/json"
                   }
               },
-              timeout=120
+              timeout=180
           )
 
           if not response.ok:
               raise RuntimeError(
                   f"Gemini HTTP {response.status_code}: "
-                  + response.text[:800]
+                  + response.text[:1000]
               )
 
           result = response.json()
-          parts = result["candidates"][0]["content"]["parts"]
-          dialog = "\n".join(
-              part["text"]
+
+          candidates = result.get("candidates", [])
+
+          if not candidates:
+              raise RuntimeError(
+                  "Gemini lieferte keine Antwort."
+              )
+
+          candidate = candidates[0]
+
+          if candidate.get("finishReason") != "STOP":
+              raise RuntimeError(
+                  "Gemini-Antwort nicht abgeschlossen: "
+                  + str(candidate.get("finishReason"))
+              )
+
+          parts = candidate["content"]["parts"]
+
+          raw_text = "".join(
+              part.get("text", "")
               for part in parts
-              if "text" in part
           )
 
-          if not dialog.strip():
-              raise RuntimeError("Gemini lieferte keinen Dialog.")
+          podcast = json.loads(raw_text)
+
+          segments = podcast.get("segments", [])
+
+          if not isinstance(segments, list) or not segments:
+              raise RuntimeError(
+                  "Keine Dialogabschnitte vorhanden."
+              )
+
+          for segment in segments:
+              if (
+                  segment.get("speaker") not in
+                  ("Daniel", "Laura")
+                  or not isinstance(segment.get("text"), str)
+                  or not segment["text"].strip()
+              ):
+                  raise RuntimeError(
+                      "Ungueltiger Dialogabschnitt."
+                  )
+
+          word_count = sum(
+              len(segment["text"].split())
+              for segment in segments
+          )
+
+          print("Dialogwoerter:", word_count)
+
+          if word_count < 500:
+              raise RuntimeError(
+                  "Dialog ist zu kurz fuer die Testfolge."
+              )
+
+          # ==========================================
+          # 3. QUELLEN PRUEFEN
+          # ==========================================
+
+          valid_urls = {
+              article["link"]
+              for article in articles
+          }
+
+          sources = podcast.get("sources", [])
+
+          if not isinstance(sources, list) or not sources:
+              raise RuntimeError(
+                  "Keine Quellenangaben vorhanden."
+              )
+
+          for source in sources:
+              if source.get("url") not in valid_urls:
+                  raise RuntimeError(
+                      "Gemini lieferte eine unbekannte "
+                      "Quellen-URL."
+                  )
+
+          # ==========================================
+          # 4. TRANSKRIPT SPEICHERN
+          # ==========================================
 
           with open(
-              "dialog.txt", "w", encoding="utf-8"
+              "podcast-dialog.txt",
+              "w",
+              encoding="utf-8"
           ) as file:
-              file.write(dialog)
 
-          print("Nachrichten und Dialog erfolgreich erstellt.")
+              file.write(
+                  podcast.get(
+                      "title",
+                      "Tech am Morgen"
+                  ) + "\n\n"
+              )
+
+              for segment in segments:
+                  file.write(
+                      segment["speaker"]
+                      + ": "
+                      + segment["text"]
+                      + "\n\n"
+                  )
+
+              file.write("\nQUELLEN\n")
+
+              for source in sources:
+                  file.write(
+                      source["title"]
+                      + "\n"
+                      + source["url"]
+                      + "\n\n"
+                  )
+
+          # ==========================================
+          # 5. SPRACHAUSGABE
+          # ==========================================
+
+          print("Daniel und Laura sprechen...")
+
+          async def create_audio():
+
+              files = []
+
+              for index, segment in enumerate(segments):
+
+                  speaker = segment["speaker"]
+                  text = segment["text"]
+
+                  voice = (
+                      DANIEL
+                      if speaker == "Daniel"
+                      else LAURA
+                  )
+
+                  filename = f"part_{index:03d}.mp3"
+
+                  speech = edge_tts.Communicate(
+                      text=text,
+                      voice=voice,
+                      rate="-5%"
+                  )
+
+                  await speech.save(filename)
+
+                  files.append(filename)
+
+                  print(
+                      "Audio erstellt:",
+                      index + 1,
+                      "/",
+                      len(segments)
+                  )
+
+              return files
+
+          files = asyncio.run(create_audio())
+
+          # ==========================================
+          # 6. MP3 ZUSAMMENSETZEN
+          # ==========================================
+
+          with open(
+              "files.txt",
+              "w",
+              encoding="utf-8"
+          ) as file:
+
+              for filename in files:
+                  file.write(
+                      f"file '{filename}'\n"
+                  )
+
+          subprocess.run(
+              [
+                  "ffmpeg",
+                  "-y",
+                  "-f", "concat",
+                  "-safe", "0",
+                  "-i", "files.txt",
+                  "-c:a", "libmp3lame",
+                  "-b:a", "128k",
+                  "tech-am-morgen-testfolge.mp3"
+              ],
+              check=True
+          )
+
+          # ==========================================
+          # 7. ERGEBNIS
+          # ==========================================
+
+          print("Podcast erfolgreich erstellt!")
+
           PY
 
-      - name: Ergebnisse bereitstellen
+      - name: Podcast zum Download bereitstellen
         uses: actions/upload-artifact@v4
         with:
-          name: tech-am-morgen-redaktion
+          name: tech-am-morgen-testfolge
           path: |
+            tech-am-morgen-testfolge.mp3
+            podcast-dialog.txt
             nachrichten.json
-            dialog.txt
           retention-days: 7
