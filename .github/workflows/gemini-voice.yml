@@ -1,0 +1,131 @@
+name: Tech am Morgen - Gemini Stimmtest
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  voice-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Gemini SDK installieren
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade "google-genai>=2.25.0"
+
+      - name: Gemini Stimmen erzeugen
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os
+          import base64
+          from google import genai
+
+          client = genai.Client(
+              api_key=os.environ["GEMINI_API_KEY"]
+          )
+
+          dialog = [
+              (
+                  "Daniel",
+                  "Guten Morgen und herzlich willkommen "
+                  "bei Tech am Morgen! Ich bin Daniel. "
+                  "Heute sprechen wir darüber, was künstliche "
+                  "Intelligenz im Alltag wirklich verändert."
+              ),
+              (
+                  "Laura",
+                  "Und ich bin Laura. Guten Morgen! "
+                  "Daniel, ich hoffe, du hast deinen Kaffee "
+                  "schon getrunken. Bei all den neuen "
+                  "KI-Funktionen verliert man ja fast den Überblick."
+              ),
+              (
+                  "Daniel",
+                  "Das stimmt. Aber nicht jede neue Funktion "
+                  "ist automatisch eine Revolution. "
+                  "Mich interessiert vor allem, ob sie "
+                  "uns tatsächlich Zeit spart."
+              ),
+              (
+                  "Laura",
+                  "Genau! Wenn mein Smartphone irgendwann "
+                  "selbstständig meine Termine organisiert, "
+                  "bin ich begeistert. Solange ich aber "
+                  "zehn Einstellungen ändern muss, "
+                  "bleibe ich lieber bei meinem Kaffee."
+              ),
+              (
+                  "Daniel",
+                  "Und genau deshalb schauen wir bei "
+                  "Tech am Morgen nicht nur auf die "
+                  "Schlagzeilen, sondern auch darauf, "
+                  "was neue Technologien wirklich bringen."
+              ),
+              (
+                  "Laura",
+                  "Also, machen wir es uns gemütlich. "
+                  "Hier kommen die Techniknachrichten "
+                  "für deinen Start in den Tag!"
+              )
+          ]
+
+          content = []
+
+          for speaker, text in dialog:
+              content.append({
+                  "type": "text",
+                  "text": text,
+                  "annotations": [{
+                      "type": "speech_metadata",
+                      "speaker": speaker,
+                      "style": (
+                          "Natürliches Standardhochdeutsch, "
+                          "wie in einem professionellen "
+                          "deutschen Technik-Podcast. "
+                          "Lebendig, freundlich und entspannt. "
+                          "Keine übertriebene Betonung."
+                      )
+                  }]
+              })
+
+          print("Gemini TTS wird gestartet...", flush=True)
+
+          interaction = client.interactions.create(
+              model="gemini-3.8-flash-tts",
+              input=[{
+                  "type": "user_input",
+                  "content": content
+              }],
+              response_format={
+                  "type": "audio"
+              },
+              generation_config={
+                  "speech_config": {
+                      "speakers": [
+                          {
+                              "speaker": "Daniel",
+                              "voice": "Puck"
+                          },
+                          {
+                              "speaker": "Laura",
+                              "voice": "Kore"
+                          }
+                      ]
+                  }
+              }
+          )
+
+          if not interaction.output_audio:
+              raise RuntimeError(
+                  "
